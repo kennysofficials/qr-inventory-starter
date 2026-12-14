@@ -1,9 +1,17 @@
 import {openQueue} from './queue.js';
+import {initWorkflows} from './workflows.js';
+import {initInsights} from './insights.js';
+import {initLabels} from './labels.js';
+import {createDecoder} from './barcodes.js';
 const el=id=>document.getElementById(id);
-const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count}));
+const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count,bins:{UNASSIGNED:count},binVersions:{UNASSIGNED:0},minimum:0,aliases:[]}));
 let state={items:demo,ids:[],recent:[],undone:[]}, queue=[], syncing=false, paused=false, camera, cameraToken=0, awaitingAdjustment=false, lastCode, lastSeen=0;
 const reversing=new Set();
 const selected=new Set();
+const HOME='UNASSIGNED';
+const decode=createDecoder();
+const identifiers=new WeakMap();
+let refreshWorkflows,refreshInsights,historyRevision,historyRefresh;
 const note=t=>el('status').textContent=t;
 const disk=openQueue(state);
 const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('qr-inventory-starter-changes'):null;
@@ -28,36 +36,52 @@ async function removeRejected(id){
   catch{note('Storage is unavailable. The adjustment was not cleared.');}
 }
 const signed=n=>n>0?'+'+n:'−'+Math.abs(n);
-const deltaFor=sku=>queue.filter(e=>e.sku===sku&&!e.error&&!state.ids.includes(e.id)).reduce((sum,e)=>sum+e.delta,0);
+const deltaFor=(sku,bin)=>queue.filter(e=>e.sku===sku&&(!bin||(e.bin||HOME)===bin)&&!e.error&&!state.ids.includes(e.id)).reduce((sum,e)=>sum+e.delta,0);
+const binCount=(i,bin)=>i.bins?.[bin]??(bin===HOME?i.count:0);
+const getSKU=()=>el('sku').value.trim().toUpperCase();
+function skuFor(raw){
+  const code=String(raw).trim().toUpperCase();
+  if(state.items.some(i=>i.sku===code))return code;
+  return /^\d{8,14}$/.test(code)?state.aliases?.[code.padStart(14,'0')]:undefined;
+}
 function adjustPreview(){
   const q=Number(el('quantity').value), valid=Number.isInteger(q)&&q>=1&&q<=999;
   el('add-stock').textContent=valid?'Add '+q:'Add';
   el('remove-stock').textContent=valid?'Remove '+q:'Remove';
-  const item=state.items.find(i=>i.sku===el('sku').value.trim().toUpperCase());
+  const item=state.items.find(i=>i.sku===skuFor(getSKU()));
+  const binSelect=el('adjust-bin'), previous=binSelect.value;
+  const bins=[...new Set([HOME,...Object.keys(item?.bins??{})])];
+  if([...binSelect.options].map(o=>o.value).join('|')!==bins.join('|')){
+    binSelect.replaceChildren(...bins.map(bin=>{const o=document.createElement('option');o.value=bin;o.textContent=bin;return o;}));
+    if(bins.includes(previous))binSelect.value=previous;
+  }
+  refreshWorkflows?.();
   if(!item){el('adjust-preview').textContent='Choose a SKU to see its stock count.';return;}
-  const count=item.count+deltaFor(item.sku);
-  el('adjust-preview').textContent=item.name+' · '+count+' in stock'
+  const bin=binSelect.value||HOME, count=binCount(item,bin)+deltaFor(item.sku,bin);
+  el('adjust-preview').textContent=item.name+' · '+count+' in '+bin
     +(valid?' · Add → '+(count+q)+' · Remove → '+(count-q>=0?count-q:'not enough stock'):'');
 }
-for(const id of ['quantity','sku'])el(id).addEventListener('input',adjustPreview);
+for(const id of ['quantity','sku','adjust-bin'])el(id).addEventListener('input',adjustPreview);
 async function undo(event){
   if(reversing.has(event.id)||queue.some(e=>e.undoOf===event.id&&!e.error))return;
   reversing.add(event.id);render();
   try{
-    await (await disk).add({id:crypto.randomUUID(),sku:event.sku,delta:-event.delta,undoOf:event.id});
+    await (await disk).add({id:crypto.randomUUID(),sku:event.sku,delta:-event.delta,bin:event.bin||HOME,undoOf:event.id});
     await reloadQueue(true);note('Undo saved as a new adjustment.');void sync();
   }catch{note('Could not save this undo.');}
   finally{reversing.delete(event.id);render();}
 }
 function render(){
-  for(const id of ['stock','queue','events']) el(id).replaceChildren();
+  for(const id of ['stock','queue','events','alias-list']) el(id).replaceChildren();
   el('catalog').replaceChildren();
   for(const item of state.items){
     const option=document.createElement('option');option.value=item.sku;option.label=item.name;el('catalog').append(option);
     const queued=deltaFor(item.sku);
     const box=document.createElement('input');box.type='checkbox';box.className='label-select';box.checked=selected.has(item.sku);
     box.setAttribute('aria-label','Select QR label for '+item.sku);box.onchange=()=>box.checked?selected.add(item.sku):selected.delete(item.sku);
-    row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':''),box);
+    const bins=Object.entries(item.bins||{}).filter(([b,n])=>n&&b!==HOME);
+    row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':'')+(bins.length?' · '+bins.map(([b,n])=>b+': '+n).join(', '):''),box);
+    for(const alias of item.aliases||[])row('alias-list',alias+' → '+item.sku+' · '+item.name);
   }
   el('pending').textContent='('+queue.length+')';
   for(const e of queue){
@@ -69,7 +93,7 @@ function render(){
   for(const e of state.recent){
     const undone=(state.undone||[]).includes(e.id);
     let b;
-    if(!e.undoOf&&!undone){
+    if(!e.undoOf&&!undone&&e.delta!==0&&['adjust','stocktake'].includes(e.kind||'adjust')){
       b=document.createElement('button');b.textContent='Undo';b.className='secondary';
       b.setAttribute('aria-label','Undo '+signed(e.delta)+' for '+e.sku);
       b.disabled=reversing.has(e.id)||queue.some(x=>x.undoOf===e.id&&!x.error);
@@ -78,12 +102,27 @@ function render(){
     row('events',e.sku+' · '+(e.undoOf?'Undo ':'')+signed(e.delta)+(undone?' · Undone':'')+' · '+new Date(e.at).toLocaleString(),b);
   }
   adjustPreview();
+  const version=state.ids.length+state.items.length;
+  if(refreshInsights&&historyRevision!==version){historyRevision=version;clearTimeout(historyRefresh);historyRefresh=setTimeout(()=>void refreshInsights().catch(()=>{historyRevision=undefined;}),80);}
   if(!state.recent.length) row('events','No synced adjustments yet.');
 }
 const read=async(url,options)=>{
   const r=await fetch(url,{signal:AbortSignal.timeout(6000),...options});
   return [r,await r.json()];
 };
+async function sendOperation(payload){
+  let id=identifiers.get(payload);
+  if(!id){id=crypto.randomUUID();identifiers.set(payload,id);}
+  let r,body;
+  try {[r,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,id})});}
+  catch {throw Error('Could not confirm the change. Retry the same reviewed operation when connected.');}
+  if(!r.ok) {
+    if(r.status===409){const [latest,remote]=await read('/api/state').catch(()=>[]);if(latest?.ok){await (await disk).accept(remote);await reloadQueue(true);}}
+    throw Error(body.error||'Inventory change was not saved.');
+  }
+  await (await disk).accept(body);await reloadQueue(true);
+  return body;
+}
 async function sync(){
   if(syncing||paused)return;
   syncing=true;
@@ -96,7 +135,7 @@ async function sync(){
     while(!paused){
       const e=fresh.queue.find(e=>!e.error);
       if(!e)break;
-      const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e.undoOf?{id:e.id,undoOf:e.undoOf}:{id:e.id,sku:e.sku,delta:e.delta})});
+      const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e.undoOf?{id:e.id,undoOf:e.undoOf}:{id:e.id,sku:e.sku,delta:e.delta,bin:e.bin,reason:e.reason})});
       if(reply.ok)await store.accept(body);
       else if([409,422].includes(reply.status))await store.reject(e.id,body.error);
       else throw Error();
@@ -108,27 +147,20 @@ async function sync(){
 }
 el('adjust').addEventListener('submit',async event=>{
   event.preventDefault();
-  const sku=el('sku').value.trim().toUpperCase(),q=Number(el('quantity').value),delta=q*Number(event.submitter?.value||1);
+  const sku=skuFor(getSKU()),q=Number(el('quantity').value),delta=q*Number(event.submitter?.value||1),bin=el('adjust-bin').value||HOME,reason=el('adjust-reason').value.trim();
   if(!Number.isInteger(q)||q<1||q>999){note('Enter a quantity from 1 to 999.');return;}
   if(!state.items.some(i=>i.sku===sku)){note('Choose a SKU in the inventory.');return;}
-  try{await (await disk).add({id:crypto.randomUUID(),sku,delta}); await reloadQueue(true);
-    if(camera&&awaitingAdjustment){awaitingAdjustment=false;el('sku').value='';el('quantity').value='1';adjustPreview();}
+  try{await (await disk).add({id:crypto.randomUUID(),sku,delta,bin,reason}); await reloadQueue(true);
+    if(camera&&awaitingAdjustment){awaitingAdjustment=false;el('sku').value='';el('quantity').value='1';el('adjust-reason').value='';adjustPreview();}
     note('Adjustment saved to the local queue.');void sync();}
   catch{note('Could not save this adjustment in the browser.');}
 });
 el('sync').onclick=()=>{if(paused) note('Resume sync first.'); else void sync();};
 el('hold').onclick=()=>{paused=!paused;el('hold').textContent=paused?'Resume sync':'Pause sync';el('hold').setAttribute('aria-pressed',String(paused));if(paused)note('Sync paused.');else void sync();};
-window.addEventListener('online',sync);
+window.addEventListener('online',()=>{historyRevision=undefined;void sync();});
 function stopCamera(){++cameraToken;camera?.getTracks().forEach(t=>t.stop());camera=undefined;awaitingAdjustment=false;lastCode=undefined;lastSeen=0;el('camera').srcObject=null;el('camera').hidden=true;el('scan').textContent='Scan QR';}
-function decode(image,w,h,limit){
-  if(typeof window.jsQR!=='function') throw Error('Decoder not loaded.');
-  const scale=Math.min(1,limit/Math.max(w,h)), c=document.createElement('canvas');
-  c.width=Math.max(1,Math.round(w*scale)); c.height=Math.max(1,Math.round(h*scale));
-  const ctx=c.getContext('2d',{willReadFrequently:true}); ctx.drawImage(image,0,0,c.width,c.height);
-  return window.jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height)?.data;
-}
 function fillScan(value){
-  const sku=value.trim().toUpperCase();
+  const sku=skuFor(value);
   if(!state.items.some(i=>i.sku===sku)){note('That QR code does not match an inventory SKU.');return false;}
   el('sku').value=sku;adjustPreview();note('SKU scanned. Choose a quantity, then Add or Remove.');return true;
 }
@@ -140,24 +172,25 @@ el('scan-photo').onchange=async()=>{
   try{
     const img=new Image();
     await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url;});
-    const result=decode(img,img.naturalWidth,img.naturalHeight,1400);
+    const result=await decode(img,img.naturalWidth,img.naturalHeight,1400);
     if(result)fillScan(result);else note('No QR code found. Try a closer photo or enter the SKU.');
   }catch{note('Could not read that photo. Try a JPEG or PNG.');}
   finally{URL.revokeObjectURL(url);el('scan-photo').value='';}
 };
 el('scan').onclick=async()=>{
   if(camera){stopCamera();return;}
-  if(typeof window.jsQR!=='function'||!navigator.mediaDevices?.getUserMedia){note('Live scanning needs HTTPS or localhost and camera access. Try a photo or type the SKU.');return;}
+  if(!navigator.mediaDevices?.getUserMedia){note('Live scanning needs HTTPS or localhost and camera access. Try a photo or type the SKU.');return;}
   const token=++cameraToken;
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
     if(token!==cameraToken){stream.getTracks().forEach(t=>t.stop());return;}
     camera=stream;
     const video=el('camera');video.srcObject=camera;video.hidden=false;el('scan').textContent='Stop camera';await video.play();
-    const sample=()=>{
+    const sample=async()=>{
       if(token!==cameraToken)return;
       try{
-        const code=video.videoWidth&&video.readyState>=2&&decode(video,video.videoWidth,video.videoHeight,720);
+        const code=video.videoWidth&&video.readyState>=2&&await decode(video,video.videoWidth,video.videoHeight,960);
+        if(token!==cameraToken)return;
         const now=Date.now();
         if(code){
           const same=code===lastCode&&now-lastSeen<850;
@@ -186,21 +219,19 @@ el('import-form').addEventListener('submit',async e=>{
   }catch{report('Import unavailable. CSV import requires the running server.');}
   finally{if(button)button.disabled=false;}
 });
-el('print').onclick=async()=>{
-  const report=t=>el('print-status').textContent=t;
-  const items=state.items.filter(i=>selected.has(i.sku));
-  if(!items.length||items.length>60){report('Select 1–60 SKUs first.');return;}
-  const sheet=el('print-sheet');sheet.replaceChildren();
-  try{
-    await Promise.all(items.map(i=>{
-      const figure=document.createElement('figure'), image=document.createElement('img'), label=document.createElement('figcaption');
-      image.alt='QR code for '+i.sku;label.textContent=i.sku+' · '+i.name;
-      figure.append(image,label);sheet.append(figure);
-      return new Promise((ok,fail)=>{image.onload=ok;image.onerror=fail;image.src='/label/'+encodeURIComponent(i.sku);});
-    }));
-    report('Opening your print dialog.');window.print();
-  }catch{report('Could not load labels. Check that the local server is running.');}
-};
+let aliasDraft;
+el('alias-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const payload={kind:'alias',sku:el('alias-sku').value.trim().toUpperCase(),barcode:el('alias-code').value.trim(),remove:e.submitter?.value==='remove'};
+  const key=JSON.stringify(payload);if(aliasDraft?.key!==key)aliasDraft={key,payload};
+  const b=e.submitter;if(b)b.disabled=true;
+  try{await sendOperation(aliasDraft.payload);el('alias-status').textContent=payload.remove?'Barcode link removed.':'Barcode linked.';el('alias-code').value='';aliasDraft=undefined;}
+  catch(err){el('alias-status').textContent=err.message;}
+  finally{if(b)b.disabled=false;}
+});
+refreshWorkflows=initWorkflows({getState:()=>state,send:sendOperation,getSKU:()=>skuFor(getSKU())||''}).refresh;
+refreshInsights=initInsights({read,getState:()=>state,configure:sendOperation});
+initLabels({selected,getItems:()=>state.items});
 window.addEventListener('pagehide',stopCamera);
 navigator.serviceWorker?.register('/sw.js').catch(()=>{});
 render(); void reloadQueue().then(sync,()=>note('Browser storage is unavailable. Adjustments cannot be saved here.'));
