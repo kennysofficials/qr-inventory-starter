@@ -22,7 +22,7 @@ npm start
 - The decoder is JavaScript served with the app, not Safari’s native barcode API. Frames and photos are decoded in the device browser, not sent to the server.
 - Live camera use on an iPhone requires a trusted HTTPS origin and camera permission. This app deliberately listens on loopback. For device testing, put it behind an authenticated HTTPS reverse proxy you control. A bare HTTP LAN address is not a suitable camera test. A QR photo or typed SKU is a fallback.
 - Load the app once online to cache the interface and decoder. Lose connectivity, make adjustments, and return online. The queue lives in the same browser and syncs when connectivity returns or when you tap **Retry sync**. Duplicate events are deduplicated by ID on the server. **Pause sync** lets you try it without disconnecting. CSV import/export and label generation need a running server.
-- Server data is in `data/events.json`, ignored by Git. Back it up before resetting a demo. Use a single browser tab; local storage can be cleared by the user or browser.
+- Server data is in `data/events.json`, ignored by Git. Back it up before resetting a demo. Pending adjustments are stored individually in IndexedDB and shared across tabs on the same origin. Browser storage can still be cleared by a user or operating system; sync anything important promptly. When upgrading from v0.2.0, close older tabs before reopening the app so the old queue can be migrated once.
 
 ## Tests
 
@@ -30,7 +30,7 @@ npm start
 npm test
 ```
 
-Checks CSV quoting and validation, atomic imports, export/restart, QR encoding and decoding, duplicate-safe adjustments, and persistence of the client queue across a simulated offline reload. A physical phone camera test is still required before claiming iPhone device compatibility.
+Checks CSV quoting and validation, atomic imports, export/restart, QR encoding and decoding, duplicate-safe adjustments, and persistence across tab recovery, concurrent queue writes, one-time upgrade of the legacy queue, and out-of-order sync responses. A physical phone camera test is still required before claiming iPhone device compatibility.
 
 ## Scope and dependencies
 

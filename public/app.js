@@ -1,26 +1,29 @@
+import {openQueue} from './queue.js';
 const el=id=>document.getElementById(id);
-const key='inventory-starter-v1';
 const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count}));
-function restore(){
-  try {return JSON.parse(localStorage.getItem(key)) || {state:{items:demo,ids:[],recent:[]}, queue:[]};}
-  catch {return {state:{items:demo,ids:[],recent:[]},queue:[]};}
-}
-let {state,queue}=restore();
-let syncing=false, paused=false, camera, cameraToken=0;
+let state={items:demo,ids:[],recent:[]}, queue=[], syncing=false, paused=false, camera, cameraToken=0;
 const selected=new Set();
 const note=t=>el('status').textContent=t;
-function commit(nextState,nextQueue){
-  localStorage.setItem(key,JSON.stringify({state:nextState,queue:nextQueue}));
-  state=nextState; queue=nextQueue;
+const disk=openQueue(state);
+const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('qr-inventory-starter-changes'):null;
+let requested=0;
+async function reloadQueue(notify=false){
+  const gen=++requested;
+  const fresh=await (await disk).snapshot();
+  if(gen===requested){({state,queue}=fresh);render();}
+  if(notify)channel?.postMessage('changed');
+  return fresh;
 }
+if(channel)channel.onmessage=()=>void reloadQueue().catch(()=>{});
+window.addEventListener('focus',()=>void reloadQueue().catch(()=>{}));
 function row(parent,label,control){
   const li=document.createElement('li'), span=document.createElement('span');
   span.textContent=label; li.append(span);
   if(control) li.append(control);
   el(parent).append(li);
 }
-function removeRejected(id){
-  try{commit(state,queue.filter(e=>e.id!==id)); render(); void sync();}
+async function removeRejected(id){
+  try{await (await disk).remove(id);await reloadQueue(true);void sync();}
   catch{note('Storage is unavailable. The adjustment was not cleared.');}
 }
 function render(){
@@ -48,28 +51,32 @@ const read=async(url,options)=>{
   return [r,await r.json()];
 };
 async function sync(){
-  if(syncing||paused) return; syncing=true;
+  if(syncing||paused)return;
+  syncing=true;
   try {
+    const store=await disk;
     const [r,remote]=await read('/api/state');
-    if(!r.ok) throw Error();
-    commit(remote,queue.filter(e=>!remote.ids.includes(e.id)));
+    if(!r.ok)throw Error();
+    await store.accept(remote);
+    let fresh=await reloadQueue(true);
     while(!paused){
-      const e=queue.find(e=>!e.error);
-      if(!e) break;
-      const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});
-      if(reply.ok) commit(body,queue.filter(x=>x.id!==e.id));
-      else if([409,422].includes(reply.status)) commit(state,queue.map(x=>x.id===e.id?{...x,error:body.error}:x));
+      const e=fresh.queue.find(e=>!e.error);
+      if(!e)break;
+      const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.id,sku:e.sku,delta:e.delta})});
+      if(reply.ok)await store.accept(body);
+      else if([409,422].includes(reply.status))await store.reject(e.id,body.error);
       else throw Error();
+      fresh=await reloadQueue(true);
     }
-    note(paused?'Sync paused.':queue.some(e=>e.error)?'Review the rejected adjustments below.':'Up to date.');
-  } catch {note('Sync unavailable. Pending adjustments stay in this browser.');}
-  finally {syncing=false;render();}
+    note(paused?'Sync paused.':fresh.queue.some(e=>e.error)?'Review the rejected adjustments below.':'Up to date.');
+  } catch {note('Sync unavailable. Check your connection and browser storage.');}
+  finally {syncing=false;}
 }
-el('adjust').addEventListener('submit',event=>{
+el('adjust').addEventListener('submit',async event=>{
   event.preventDefault();
   const sku=el('sku').value.trim().toUpperCase(),delta=Number(event.submitter?.value||1);
   if(!state.items.some(i=>i.sku===sku)){note('Choose a SKU in the inventory.');return;}
-  try{commit(state,[...queue,{id:crypto.randomUUID(),sku,delta}]); render(); note('Adjustment saved to the local queue.');void sync();}
+  try{await (await disk).add({id:crypto.randomUUID(),sku,delta}); await reloadQueue(true);note('Adjustment saved to the local queue.');void sync();}
   catch{note('Could not save this adjustment in the browser.');}
 });
 el('sync').onclick=()=>{if(paused) note('Resume sync first.'); else void sync();};
@@ -130,9 +137,7 @@ el('import-form').addEventListener('submit',async e=>{
     const [r,body]=await read('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csv:await file.text()})});
     if(!r.ok){report(body.error||'Import failed.');return;}
     report('Added '+body.added+' SKU'+(body.added===1?'':'s')+'.');el('csv-file').value='';
-    // Apply just the new catalog rows. Never replace a newer snapshot from an overlapping sync.
-    const have=new Set(state.items.map(i=>i.sku));
-    commit({...state,items:[...state.items,...body.state.items.filter(i=>!have.has(i.sku))]},queue);render();void sync();
+    await (await disk).accept(body.state);await reloadQueue(true);void sync();
   }catch{report('Import unavailable. CSV import requires the running server.');}
   finally{if(button)button.disabled=false;}
 });
@@ -153,4 +158,4 @@ el('print').onclick=async()=>{
 };
 window.addEventListener('pagehide',stopCamera);
 navigator.serviceWorker?.register('/sw.js').catch(()=>{});
-render(); void sync();
+render(); void reloadQueue().then(sync,()=>note('Browser storage is unavailable. Adjustments cannot be saved here.'));
