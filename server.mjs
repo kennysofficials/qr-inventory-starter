@@ -1,7 +1,7 @@
 import http from 'node:http';
 import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
-import { checkAdjustment } from './adjustment.mjs';
+import { materialize, checkInventoryEvent, normalizeBarcode } from './inventory.mjs';
 import { parseInventory, writeInventory, skuPattern } from './csv.mjs';
 const require=createRequire(import.meta.url);
 const decoderPath=require.resolve('jsqr');
@@ -10,25 +10,29 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const seed = Object.freeze({ 'DEMO-101': ['Packing labels', 24], 'DEMO-202': ['Small cartons', 16], 'DEMO-303': ['Paper tape', 8] });
+const seedItems=Object.entries(seed).map(([sku,[name,count]])=>({sku,name,count}));
+const modules=['workflows.js','insights.js','labels.js','barcodes.js'];
+const sheets=['insights.css','labels.css'];
 const assets = new Map([
+  ...modules.map(name=>['/'+name,[name,'text/javascript']]),
+  ...sheets.map(name=>['/'+name,[name,'text/css']]),
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']], ['/queue.js', ['queue.js', 'text/javascript']], ['/sw.js', ['sw.js', 'text/javascript']], ['/example.csv', ['example.csv', 'text/csv']]
 ]);
 
 export async function makeServer(dataFile) {
-  let records = new Map(), journal = [], imported=[];
+  let journal = [], imported=[];
   try {
     const data=JSON.parse(await readFile(dataFile, 'utf8'));
     journal=Array.isArray(data)?data:data.journal;
     imported=Array.isArray(data)?[]:data.imported;
-    records = new Map(journal.map(e => [e.id, e]));
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   let tail = Promise.resolve();
+  function model(){return materialize(seedItems,imported,journal);}
   function ledger() {
-    const items = Object.fromEntries(Object.entries(seed).map(([sku,[name,count]]) => [sku,{sku,name,count}]));
-    for (const i of imported) items[i.sku]={...i};
-    for (const e of journal) items[e.sku].count += e.delta;
-    return { items:Object.values(items), ids:[...records.keys()], undone:journal.filter(e=>e.undoOf).map(e=>e.undoOf), recent:journal.slice(-15).reverse() };
+    const m=model();
+    const history=journal.filter(e=>typeof e.delta==='number'&&!['transfer','minimum','alias'].includes(e.kind));
+    return {...m,ids:journal.map(e=>e.id),undone:journal.filter(e=>e.undoOf).map(e=>e.undoOf),recent:history.slice(-15).reverse()};
   }
   async function save(nextJournal,nextImported){
     await mkdir(dirname(dataFile),{recursive:true});
@@ -37,21 +41,23 @@ export async function makeServer(dataFile) {
   }
   async function addItems(csv){
     let rows;try{rows=parseInventory(csv);}catch(e){return [422,{error:e.message}];}
-    const existing=new Set(ledger().items.map(i=>i.sku));
+    const current=model(), existing=new Set(current.items.map(i=>i.sku));
     const duplicate=rows.find(i=>existing.has(i.sku));
     if(duplicate)return [409,{error:'SKU already exists: '+duplicate.sku+'. No items imported.'}];
+    const conflicting=rows.find(i=>current.aliases[normalizeBarcode(i.sku)]);
+    if(conflicting)return [409,{error:'SKU conflicts with a supplier barcode: '+conflicting.sku+'. No items imported.'}];
     if(existing.size+rows.length>2000)return [422,{error:'This starter supports at most 2,000 SKUs.'}];
     const next=[...imported,...rows];await save(journal,next);imported=next;
     return [201,{added:rows.length,state:ledger()}];
   }
   async function add(e) {
-    const verdict=checkAdjustment(e,ledger().items,records,journal);
+    const verdict=checkInventoryEvent(e,model(),journal);
     if(verdict.error)return [verdict.status,{error:verdict.error}];
     if(!verdict.event)return [200,ledger()];
     const saved={...verdict.event,at:new Date().toISOString()};
     const next=[...journal,saved];
     await save(next,imported);
-    journal=next; records.set(saved.id,saved);
+    journal=next;
     return [201,ledger()];
   }
   return http.createServer(async (req,res)=>{
@@ -62,6 +68,10 @@ export async function makeServer(dataFile) {
     };
     try {
       if (req.url==='/api/state' && req.method==='GET') return send(200,ledger());
+      if(req.method==='GET' && req.url==='/api/history'){
+        const entries=journal.slice().reverse().map(({request,...event})=>event);
+        return send(200,{entries});
+      }
       if(req.method==='GET' && req.url==='/qr-decoder.js') return send(200,await readFile(decoderPath),'text/javascript');
       if(req.method==='GET' && req.url==='/api/inventory.csv'){
         res.setHeader('Content-Disposition','attachment; filename=inventory.csv');
@@ -77,7 +87,7 @@ export async function makeServer(dataFile) {
         let body='';
         for await (const chunk of req) {
           body+=chunk;
-          if (Buffer.byteLength(body)>(req.url==='/api/import'?128*1024:2048)) return send(413,{error:'Request too large.'});
+          if (Buffer.byteLength(body)>(req.url==='/api/import'?128*1024:32*1024)) return send(413,{error:'Request too large.'});
         }
         let event;
         try {event=JSON.parse(body);} catch {return send(400,{error:'Invalid JSON.'});}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Add conflict-checked stocktakes, per-bin transfers, and atomic receiving review.
+- Add searchable movement history, reason capture, and filtered CSV export.
+- Add reorder minimums and CSV; add label layouts, copies, and print preview.
+- Add supplier barcode aliases with native and portable retail barcode scanning.
+
 ## 0.3.0
 
 - Adjust 1–999 units at once with a projected stock count.

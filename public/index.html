@@ -1,19 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QR Inventory Starter</title><link rel="stylesheet" href="/style.css"><script defer src="/qr-decoder.js"></script><script type="module" src="/app.js"></script></head>
+<title>QR Inventory Starter</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/insights.css"><link id="label-styles" rel="stylesheet" href="/labels.css"><script defer src="/qr-decoder.js"></script><script type="module" src="/app.js"></script></head>
 <body><main>
 <header><p class="eyebrow">LOCAL DEMO / SYNTHETIC DATA</p><h1>QR Inventory Starter</h1><p>Scan a shelf label, adjust stock, and sync when you’re back online.</p></header>
 <section aria-labelledby="receive"><h2 id="receive">Stock adjustment</h2>
 <form id="adjust"><label for="sku">Demo SKU</label><input id="sku" list="catalog" required autocomplete="off" placeholder="DEMO-101" maxlength="24">
 <datalist id="catalog"><option value="DEMO-101"><option value="DEMO-202"><option value="DEMO-303"></datalist>
-<label for="quantity">Quantity</label><input id="quantity" type="number" inputmode="numeric" min="1" max="999" step="1" value="1" required>
+<label for="adjust-bin">Bin</label><select id="adjust-bin"><option>UNASSIGNED</option></select><label for="adjust-reason">Reason (optional)</label><input id="adjust-reason" maxlength="120" placeholder="e.g. damaged packaging"><label for="quantity">Quantity</label><input id="quantity" type="number" inputmode="numeric" min="1" max="999" step="1" value="1" required>
 <p id="adjust-preview" class="hint" aria-live="polite">Choose a SKU to see its stock count.</p>
 <div class="actions"><button type="submit" value="1" id="add-stock">Add 1</button><button type="submit" value="-1" class="secondary" id="remove-stock">Remove 1</button><button type="button" class="secondary" id="scan">Scan QR</button></div>
 <label class="scan-toggle"><input type="checkbox" id="continuous"> Keep camera open for the next label</label></form>
 <video id="camera" muted playsinline hidden></video><p class="hint">You can also <label for="scan-photo"><strong>scan from a photo</strong></label> or enter the SKU manually.</p><input id="scan-photo" type="file" accept="image/*">
 <p id="status" role="status" aria-live="polite"></p></section>
 <section aria-labelledby="catalog-heading"><h2 id="catalog-heading">Import or export inventory</h2><p class="hint">CSV columns: sku, name, count. Import adds new SKUs without changing existing stock.</p><form id="import-form"><label for="csv-file">Inventory CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" required><div class="actions"><button type="submit">Import CSV</button><a class="action" href="/api/inventory.csv" download>Export synced stock</a><a href="/example.csv" download>Sample CSV</a></div></form><p id="catalog-status" role="status"></p></section>
-<section aria-labelledby="stock-heading"><h2 id="stock-heading">Inventory</h2><p class="hint">Select SKUs and print one label for each (up to 60 at a time).</p><ul id="stock"></ul><button id="print" class="secondary">Print selected QR labels</button><p id="print-status" role="status"></p></section>
+<section id="workflows"></section><div id="insights"></div>
+<section aria-labelledby="aliases-heading"><h2 id="aliases-heading">Supplier barcodes</h2><p class="hint">Map the digits on an existing retail label to a SKU. Live scanning availability depends on the browser and barcode; digits can always be entered manually.</p><form id="alias-form"><label for="alias-sku">Inventory SKU</label><input id="alias-sku" list="catalog" required maxlength="24"><label for="alias-code">EAN, UPC or GTIN digits</label><input id="alias-code" required inputmode="numeric" pattern="[0-9]{8,14}" minlength="8" maxlength="14"><div class="actions"><button type="submit" value="add">Link barcode</button><button type="submit" value="remove" class="secondary">Remove link</button></div></form><p id="alias-status" role="status"></p><ul id="alias-list"></ul></section>
+<section aria-labelledby="stock-heading"><h2 id="stock-heading">Inventory</h2><p class="hint">Select SKUs, choose a layout and number of copies, then preview your labels.</p><ul id="stock"></ul><button id="print" class="secondary">Print selected QR labels</button><p id="print-status" role="status"></p></section>
 <section aria-labelledby="pending-heading"><h2 id="pending-heading">Sync queue <span id="pending"></span></h2>
 <div class="actions"><button id="sync" class="secondary">Retry sync</button><button id="hold" class="secondary" aria-pressed="false">Pause sync</button></div><ul id="queue"></ul></section>
 <section aria-labelledby="events-heading"><h2 id="events-heading">Recent synced adjustments</h2><ul id="events"></ul></section>

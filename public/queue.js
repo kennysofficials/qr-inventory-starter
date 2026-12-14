@@ -36,7 +36,7 @@ export async function openQueue(seed, dbFactory=globalThis.indexedDB, legacyStor
       for(const row of Array.isArray(legacy?.queue)?legacy.queue:[]){
         if(!row?.id||seen.has(row.id))continue;
         seen.add(row.id);
-        events.add({id:row.id,sku:row.sku,delta:row.delta,...(row.undoOf?{undoOf:row.undoOf}:{}),...(row.error?{error:row.error}:{})});
+        events.add({id:row.id,sku:row.sku,delta:row.delta,...(row.bin?{bin:row.bin}:{}),...(row.reason?{reason:row.reason}:{}),...(row.undoOf?{undoOf:row.undoOf}:{}),...(row.error?{error:row.error}:{})});
       }
       meta.put(true,'migrated');
     };

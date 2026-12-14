@@ -29,6 +29,18 @@ Choose DEMO-101, set quantity to 3, and Add: 24 becomes 27. In Recent adjustment
 - Load the app once online to cache the interface and decoder. Lose connectivity, make adjustments, and return online. The queue lives in the same browser and syncs when connectivity returns or when you tap **Retry sync**. Duplicate events are deduplicated by ID on the server. **Pause sync** lets you try it without disconnecting. CSV import/export and label generation need a running server.
 - Server data is in `data/events.json`, ignored by Git. Back it up before resetting a demo. Pending adjustments are stored individually in IndexedDB and shared across tabs on the same origin. Browser storage can still be cleared by a user or operating system; sync anything important promptly. When upgrading from v0.2.0, close older tabs before reopening the app so the old queue can be migrated once.
 
+## Inventory workflows (v0.4.0)
+
+- **Stocktake:** Choose a SKU and bin, enter the physical count, review the difference, then confirm. The server rejects the correction if that bin changed since review, even if its quantity returned to the same number.
+- **Movement history:** Filter by SKU, reason, and dates; download the filtered CSV. The audit includes ordinary adjustments, Undo, stocktakes, transfers, receiving discrepancies and settings changes.
+- **Reorder list:** Set a minimum per SKU; 0 disables the warning. Export items at or below their minimum.
+- **Bins:** Existing stock starts in UNASSIGNED. Transfer stock to a named destination bin without changing the SKU's total, then select bins for future adjustments.
+- **Receiving:** Enter up to 50 expected and received SKU/bin lines, review discrepancies, then save them together. Missing quantities remain visible in the history. The delivery reference is optional; the same reviewed submission is safe to retry.
+- **Labels:** Select SKUs, a 1/2/3-column A4 or Letter layout, and copies. Preview first, then print at 100% scale or use the browser’s PDF option. These are generic layouts, not templates for specific commercial adhesive sheets.
+- **Supplier barcodes:** Link a check-digit-valid EAN-8, UPC-A, EAN-13, or GTIN-14 to a SKU. Scan or type its digits; leading-zero equivalents resolve to the same item. The portable image decoder covers EAN-8, UPC-A and EAN-13. Other formats require browser support or typed digits. Scanning never changes stock by itself.
+
+Ordinary adjustments and Undo can queue offline. Stocktake, transfers, receiving, alias changes, and reorder settings require the running server so their review can be checked against current stock. Inventory CSV remains a SKU/count export, not a backup of bins and history. The project is still a local single-user starter.
+
 ## Tests
 
 ```sh
