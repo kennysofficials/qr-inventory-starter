@@ -6,7 +6,10 @@
 <section aria-labelledby="receive"><h2 id="receive">Stock adjustment</h2>
 <form id="adjust"><label for="sku">Demo SKU</label><input id="sku" list="catalog" required autocomplete="off" placeholder="DEMO-101" maxlength="24">
 <datalist id="catalog"><option value="DEMO-101"><option value="DEMO-202"><option value="DEMO-303"></datalist>
-<div class="actions"><button type="submit" value="1">Add 1</button><button type="submit" value="-1" class="secondary">Remove 1</button><button type="button" class="secondary" id="scan">Scan QR</button></div></form>
+<label for="quantity">Quantity</label><input id="quantity" type="number" inputmode="numeric" min="1" max="999" step="1" value="1" required>
+<p id="adjust-preview" class="hint" aria-live="polite">Choose a SKU to see its stock count.</p>
+<div class="actions"><button type="submit" value="1" id="add-stock">Add 1</button><button type="submit" value="-1" class="secondary" id="remove-stock">Remove 1</button><button type="button" class="secondary" id="scan">Scan QR</button></div>
+<label class="scan-toggle"><input type="checkbox" id="continuous"> Keep camera open for the next label</label></form>
 <video id="camera" muted playsinline hidden></video><p class="hint">You can also <label for="scan-photo"><strong>scan from a photo</strong></label> or enter the SKU manually.</p><input id="scan-photo" type="file" accept="image/*">
 <p id="status" role="status" aria-live="polite"></p></section>
 <section aria-labelledby="catalog-heading"><h2 id="catalog-heading">Import or export inventory</h2><p class="hint">CSV columns: sku, name, count. Import adds new SKUs without changing existing stock.</p><form id="import-form"><label for="csv-file">Inventory CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" required><div class="actions"><button type="submit">Import CSV</button><a class="action" href="/api/inventory.csv" download>Export synced stock</a><a href="/example.csv" download>Sample CSV</a></div></form><p id="catalog-status" role="status"></p></section>

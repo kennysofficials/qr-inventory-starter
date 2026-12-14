@@ -18,3 +18,5 @@ input.label-select{width:24px;height:24px;min-height:0;margin:6px;flex-shrink:0;
   #print-sheet figure{border:1px dashed #555;break-inside:avoid;text-align:center;margin:0;padding:3mm;font:10pt system-ui;overflow-wrap:anywhere}
   #print-sheet img{display:block;width:28mm;height:28mm;margin:0 auto 2mm}
 }
+
+.scan-toggle{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:8px}.scan-toggle input{width:24px;height:24px;min-height:0;margin:0;accent-color:#14583b}#quantity{max-width:9rem}
