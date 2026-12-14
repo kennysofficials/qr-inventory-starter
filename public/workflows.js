@@ -75,6 +75,7 @@ export function initWorkflows({getState, send, getSKU}) {
   function panel(title, explanation, build) {
     const details = node('details');
     details.className='workflow-panel';
+    if(title==='Receiving')details.dataset.dashTarget='receiving';
     const heading = node('summary', {}, title);
     heading.className='workflow-summary';
     const form = node('form', {novalidate:''});

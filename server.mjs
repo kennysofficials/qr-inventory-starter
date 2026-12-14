@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const seed = Object.freeze({ 'DEMO-101': ['Packing labels', 24], 'DEMO-202': ['Small cartons', 16], 'DEMO-303': ['Paper tape', 8] });
 const seedItems=Object.entries(seed).map(([sku,[name,count]])=>({sku,name,count}));
-const modules=['workflows.js','insights.js','labels.js','barcodes.js','picking.js','handling.js','purchasing.js','planning.js','serials.js','import-map.js'];
-const sheets=['insights.css','labels.css','operations.css'];
+const modules=['workflows.js','insights.js','labels.js','barcodes.js','picking.js','handling.js','purchasing.js','planning.js','serials.js','import-map.js','dashboard.js'];
+const sheets=['insights.css','labels.css','operations.css','dashboard.css'];
 const assets = new Map([
   ...modules.map(name=>['/'+name,[name,'text/javascript']]),
   ...sheets.map(name=>['/'+name,[name,'text/css']]),

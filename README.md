@@ -69,3 +69,14 @@ Checks CSV quoting and validation, atomic imports, export/restart, QR encoding a
 ## Scope and dependencies
 
 This is a local single-user starter, not a hosted inventory service. No account system or multi-tenant isolation is included. Do not expose it directly to the internet or enter client data. The MIT license covers the starter source. The direct dependencies are [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) and [node-qrcode](https://github.com/soldair/node-qrcode) (MIT); their upstream licenses apply.
+
+### Dashboard
+
+The home dashboard uses the last confirmed stock snapshot. Its queue link shows
+changes still waiting or rejected; they are not added to the four stock totals.
+Expand an alert and tap its row to go to the corresponding workflow or SKU.
+An open purchase order is flagged when any unreceived line is past its saved
+lead-time estimate from the date it was opened (not a supplier promise).
+The 7- and 30-day charts use UTC calendar days, including today. They count
+delivery/pack/PO receipts and confirmed pick departures, excluding manual
+adjustments, transfers, and stocktake corrections.

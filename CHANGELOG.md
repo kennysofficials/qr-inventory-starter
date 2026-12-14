@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Add a mobile dashboard with stock totals, actionable alerts, shortcuts, movement history, and visible sync state.
+
 ## 0.5.0
 
 - Add reservations and scan-verified pick lists with actual departures and shortage handling.

@@ -1,3 +1,4 @@
+import {initDashboard} from './dashboard.js';
 import {openQueue} from './queue.js';
 import {initWorkflows} from './workflows.js';
 import {initInsights} from './insights.js';
@@ -12,6 +13,7 @@ import {initImportMap} from './import-map.js';
 const el=id=>document.getElementById(id);
 const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count,bins:{UNASSIGNED:count},binVersions:{UNASSIGNED:0},minimum:0,aliases:[]}));
 let state={items:demo,ids:[],recent:[],undone:[]}, queue=[], syncing=false, paused=false, camera, cameraToken=0, awaitingAdjustment=false, lastCode, lastSeen=0;
+let dashboard,lastSync,syncProblem=false;
 const reversing=new Set();
 const selected=new Set();
 const HOME='UNASSIGNED';
@@ -89,6 +91,7 @@ function render(){
     const bins=Object.entries(item.bins||{}).filter(([b,n])=>n&&b!==HOME);
     const holds=(item.reserved||item.quarantined)?' · '+(item.available??item.count)+' available · '+(item.reserved||0)+' reserved'+(item.quarantined?' · '+item.quarantined+' quarantined':''):'';
     row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':'')+(bins.length?' · '+bins.map(([b,n])=>b+': '+n).join(', '):'')+holds,box);
+    el('stock').lastElementChild.dataset.dashKey=item.sku;
     for(const alias of item.aliases||[])row('alias-list',alias+' → '+item.sku+' · '+item.name);
   }
   el('pending').textContent='('+queue.length+')';
@@ -110,10 +113,19 @@ function render(){
     row('events',e.sku+' · '+(e.undoOf?'Undo ':'')+signed(e.delta)+(undone?' · Undone':'')+' · '+new Date(e.at).toLocaleString(),b);
   }
   adjustPreview();
+  paintDash();
   for(const view of operationViews)view.refresh?.();
   const version=state.ids.length+state.items.length;
   if(refreshInsights&&historyRevision!==version){historyRevision=version;clearTimeout(historyRefresh);historyRefresh=setTimeout(()=>void refreshInsights().catch(()=>{historyRevision=undefined;}),80);}
   if(!state.recent.length) row('events','No synced adjustments yet.');
+}
+function paintDash(refresh=false){
+  dashboard?.({state,queue,lastSync:lastSync||state.dashCheckedAt,problem:syncProblem,paused,ready:!!state.dashCheckedAt||!!lastSync,refresh});
+}
+async function acceptState(remote){
+  const at=Date.now();
+  await (await disk).accept({...remote,dashCheckedAt:at});
+  lastSync=at;syncProblem=false;
 }
 const read=async(url,options)=>{
   const r=await fetch(url,{signal:AbortSignal.timeout(6000),...options});
@@ -126,10 +138,10 @@ async function sendOperation(payload){
   try {[r,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,id})});}
   catch {throw Error('Could not confirm the change. Retry the same reviewed operation when connected.');}
   if(!r.ok) {
-    if(r.status===409){const [latest,remote]=await read('/api/state').catch(()=>[]);if(latest?.ok){await (await disk).accept(remote);await reloadQueue(true);}}
+    if(r.status===409){const [latest,remote]=await read('/api/state').catch(()=>[]);if(latest?.ok){await acceptState(remote);await reloadQueue(true);}}
     throw Error(body.error||'Inventory change was not saved.');
   }
-  await (await disk).accept(body);await reloadQueue(true);
+  await acceptState(body);await reloadQueue(true);
   return body;
 }
 const send=(action,body)=>{
@@ -137,7 +149,7 @@ const send=(action,body)=>{
   if(!payload){payload={kind:'operation',action,body};operationWrappers.set(body,payload);}
   return sendOperation(payload);
 };
-const acceptImport=async remote=>{await (await disk).accept(remote);await reloadQueue(true);void sync();};
+const acceptImport=async remote=>{await acceptState(remote);await reloadQueue(true);void sync();};
 async function sync(){
   if(syncing||paused)return;
   syncing=true;
@@ -145,20 +157,20 @@ async function sync(){
     const store=await disk;
     const [r,remote]=await read('/api/state');
     if(!r.ok)throw Error();
-    await store.accept(remote);
+    await acceptState(remote);
     let fresh=await reloadQueue(true);
     while(!paused){
       const e=fresh.queue.find(e=>!e.error);
       if(!e)break;
       const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e.undoOf?{id:e.id,undoOf:e.undoOf}:{id:e.id,sku:e.sku,delta:e.delta,bin:e.bin,reason:e.reason})});
-      if(reply.ok)await store.accept(body);
+      if(reply.ok)await acceptState(body);
       else if([409,422].includes(reply.status))await store.reject(e.id,body.error);
       else throw Error();
       fresh=await reloadQueue(true);
     }
     note(paused?'Sync paused.':fresh.queue.some(e=>e.error)?'Review the rejected adjustments below.':'Up to date.');
-  } catch {note('Sync unavailable. Check your connection and browser storage.');}
-  finally {syncing=false;}
+  } catch {syncProblem=true;note('Sync unavailable. Check your connection and browser storage.');}
+  finally {syncing=false;paintDash();}
 }
 el('adjust').addEventListener('submit',async event=>{
   event.preventDefault();
@@ -171,8 +183,9 @@ el('adjust').addEventListener('submit',async event=>{
   catch{note('Could not save this adjustment in the browser.');}
 });
 el('sync').onclick=()=>{if(paused) note('Resume sync first.'); else void sync();};
-el('hold').onclick=()=>{paused=!paused;el('hold').textContent=paused?'Resume sync':'Pause sync';el('hold').setAttribute('aria-pressed',String(paused));if(paused)note('Sync paused.');else void sync();};
-window.addEventListener('online',()=>{historyRevision=undefined;void sync();});
+el('hold').onclick=()=>{paused=!paused;el('hold').textContent=paused?'Resume sync':'Pause sync';el('hold').setAttribute('aria-pressed',String(paused));if(paused)note('Sync paused.');else void sync();paintDash();};
+window.addEventListener('online',()=>{historyRevision=undefined;paintDash(true);void sync();});
+window.addEventListener('offline',()=>paintDash());
 function stopCamera(){++cameraToken;camera?.getTracks().forEach(t=>t.stop());camera=undefined;awaitingAdjustment=false;lastCode=undefined;lastSeen=0;el('camera').srcObject=null;el('camera').hidden=true;el('scan').textContent='Scan QR';}
 function fillScan(value){
   el('picking')?.dispatchEvent(new CustomEvent('picking:scan',{detail:String(value),bubbles:true}));
@@ -239,6 +252,22 @@ for(const init of [initPicking,initHandling,initPurchasing,initPlanning,initSeri
 const importView=initImportMap({getState:()=>state,read,onSuccess:acceptImport});
 el('open-import').onclick=()=>{el('import-map').closest('details').open=true;};
 if(importView)operationViews.push(importView);
+function goFromDashboard(section,key){
+  const host=section==='scan'?el('scan'):section==='receiving'?document.querySelector('[data-dash-target="receiving"]'):el(section);
+  if(!host)return;
+  for(let parent=host;parent;parent=parent.parentElement)if(parent.localName==='details')parent.open=true;
+  const target=(key&&[...host.querySelectorAll('[data-dash-key]')].find(node=>node.dataset.dashKey===key))||host;
+  if(section==='handling'&&key){
+    const select=host.querySelector('[data-dash-target="quarantine-sku"]');
+    const operation=host.querySelector('[data-dash-target="quarantine-op"]');
+    if(select&&operation&&!select.value){operation.value='restock';operation.dispatchEvent(new Event('input',{bubbles:true}));select.value=key;select.dispatchEvent(new Event('input',{bubbles:true}));}
+  }
+  const focus=target.localName==='details'?target.querySelector('summary'):target;
+  if(focus){if(!focus.matches('button,summary,input,select,a'))focus.tabIndex=-1;focus.focus({preventScroll:true});}
+  target.scrollIntoView({block:'start'});
+  if(section==='scan')host.click();
+}
+dashboard=initDashboard({go:goFromDashboard,read});
 window.addEventListener('pagehide',stopCamera);
 navigator.serviceWorker?.register('/sw.js').catch(()=>{});
 render(); void reloadQueue().then(sync,()=>note('Browser storage is unavailable. Adjustments cannot be saved here.'));
