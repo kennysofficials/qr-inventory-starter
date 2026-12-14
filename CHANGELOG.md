@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Adjust 1–999 units at once with a projected stock count.
+- Undo a synced adjustment once without deleting either audit entry.
+- Keep the camera open between labels with repeat-scan protection.
+
 ## 0.2.1
 
 - Store offline adjustments as individual IndexedDB records so two tabs cannot overwrite one another.

@@ -14,8 +14,13 @@ npm start
 1. Open [http://localhost:3000](http://localhost:3000).
 2. Download the sample CSV and import it. The required columns are `sku,name,count`. Import adds only new SKUs; duplicate SKUs reject the whole batch without altering existing counts.
 3. Select the checkbox beside one or more SKUs and choose **Print selected QR labels**. Each label encodes the plain SKU, has a quiet border, and displays its name. Printing works from the browser, including its **Save as PDF** option.
-4. Type a SKU, tap **Scan QR**, or use **scan from a photo**. A scan fills in the SKU but does not change stock until you tap **Add 1** or **Remove 1**.
-5. Export the **synced** stock as CSV. Pending adjustments aren't included until they sync.
+4. Type a SKU, tap **Scan QR**, or use **scan from a photo**. A scan fills in the SKU but does not change stock until you enter a quantity (1–999) and tap **Add** or **Remove**. The app shows the projected counts before you commit. To scan the next label without restarting the camera, enable **Keep camera open**. Move the previous label out of frame before scanning the same SKU again.
+5. Undo a synced adjustment from Recent adjustments. Undo creates a separate reversing event instead of deleting history. You can reverse an original event only once, and never into negative stock.
+6. Export the **synced** stock as CSV. Pending adjustments aren't included until they sync.
+
+### 60-second demo
+
+Choose DEMO-101, set quantity to 3, and Add: 24 becomes 27. In Recent adjustments, Undo that +3: the count returns to 24 and both entries remain. Then choose Pause sync, add 1, and Resume sync to watch the queue clear.
 
 ## iPhone and offline operation
 
@@ -30,7 +35,7 @@ npm start
 npm test
 ```
 
-Checks CSV quoting and validation, atomic imports, export/restart, QR encoding and decoding, duplicate-safe adjustments, and persistence across tab recovery, concurrent queue writes, one-time upgrade of the legacy queue, and out-of-order sync responses. A physical phone camera test is still required before claiming iPhone device compatibility.
+Checks CSV quoting and validation, atomic imports, export/restart, QR encoding and decoding, duplicate-safe adjustments, and persistence across tab recovery, concurrent queue writes, one-time upgrade of the legacy queue, and out-of-order sync responses, quantity validation, and idempotent audit-preserving Undo. A physical phone camera test is still required before claiming iPhone device compatibility.
 
 ## Scope and dependencies
 
