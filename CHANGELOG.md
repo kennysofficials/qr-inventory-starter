@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Store offline adjustments as individual IndexedDB records so two tabs cannot overwrite one another.
+- Migrate pending adjustments from v0.2.0 and ignore stale inventory responses arriving out of order. Close older tabs before upgrading.
+
 ## 0.2.0
 
 - Import new SKUs from a CSV without overwriting existing counts.

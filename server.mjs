@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const seed = Object.freeze({ 'DEMO-101': ['Packing labels', 24], 'DEMO-202': ['Small cartons', 16], 'DEMO-303': ['Paper tape', 8] });
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']],
-  ['/app.js', ['app.js', 'text/javascript']], ['/sw.js', ['sw.js', 'text/javascript']], ['/example.csv', ['example.csv', 'text/csv']]
+  ['/app.js', ['app.js', 'text/javascript']], ['/queue.js', ['queue.js', 'text/javascript']], ['/sw.js', ['sw.js', 'text/javascript']], ['/example.csv', ['example.csv', 'text/csv']]
 ]);
 
 export async function makeServer(dataFile) {
