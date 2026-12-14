@@ -37,7 +37,7 @@ const lineNote = l => [l.sku, signed(l.delta), l.received == null ? null : 'Rece
   l.expected == null ? null : 'Expected ' + l.expected, l.reason,
   l.fromBin || l.toBin ? [l.fromBin || '—',l.toBin || '—'].join(' → ') : l.bin].filter(v=>v!=null && v!=='').join(' · ');
 const historyRows = entries => [['Time','SKU','Change','Reason','Type','Bin','From bin','To bin','Transfer quantity','New minimum','Receiving reference','Barcode','Event ID','Undo of','Lines'],
-  ...entries.map(e => [e.at, skuList(e), e.delta, e.reason, e.kind || (e.undoOf ? 'undo' : 'adjust'), e.bin, e.fromBin, e.toBin,
+  ...entries.map(e => [e.at, skuList(e), e.delta, e.reason, e.title || e.kind || (e.undoOf ? 'undo' : 'adjust'), e.bin, e.fromBin, e.toBin,
     e.quantity, e.minimum, e.reference, e.barcode, e.id, e.undoOf, e.lines?.map(lineNote).join('; ')])];
 const reorderRows = items => [['SKU','Item','On hand','Minimum','Units below minimum'],
   ...items.map(i => [i.sku,i.name,i.count,i.minimum, Math.max(0,i.minimum-i.count)])];
@@ -91,7 +91,7 @@ export function initInsights({read,getState,configure}) {
       const title=el('strong',skuList(e) || 'Inventory');
       const when = new Date(e.at);
       const change=e.kind==='transfer' ? e.quantity+' moved' : e.kind==='minimum' ? 'Minimum '+e.minimum : signed(e.delta);
-      const what=[e.kind || (e.undoOf ? 'undo' : 'adjust'),change,e.reason,e.reference ? 'Reference ' + e.reference : null,e.barcode,e.fromBin || e.toBin ? [e.fromBin || '—',e.toBin || '—'].join(' → ') : e.bin,
+      const what=[e.title || e.kind || (e.undoOf ? 'undo' : 'adjust'),change,e.reason,e.reference ? 'Reference ' + e.reference : null,e.barcode,e.fromBin || e.toBin ? [e.fromBin || '—',e.toBin || '—'].join(' → ') : e.bin,
         e.undoOf ? 'Undo of ' + e.undoOf : null].filter(v=>v!=null && v!=='').join(' · ');
       row.append(title,el('span',what),el('small',Number.isNaN(when.getTime()) ? text(e.at) : when.toLocaleString()));
       if(e.lines?.length) {
