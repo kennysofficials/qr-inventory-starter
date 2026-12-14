@@ -41,6 +41,23 @@ Choose DEMO-101, set quantity to 3, and Add: 24 becomes 27. In Recent adjustment
 
 Ordinary adjustments and Undo can queue offline. Stocktake, transfers, receiving, alias changes, and reorder settings require the running server so their review can be checked against current stock. Inventory CSV remains a SKU/count export, not a backup of bins and history. The project is still a local single-user starter.
 
+## Operations (v0.5.0)
+
+Open **Inventory operations** for these single-user workflows. They require a connection to the running starter server and do not silently queue if the server is down.
+
+| Workflow | What it does |
+|---|---|
+| Reservations and picking | Set aside sellable units by bin, verify the item code while picking, and confirm the quantity that actually leaves. Unfulfilled units become available again. |
+| Returns and damaged stock | Separate stock that can be sold, quarantined units and write-offs. Only put quarantined units back into sellable stock after inspection. |
+| Packs and purchase orders | Record supplier SKUs, pack sizes, costs and lead times. Convert packs and loose units to stock units, and reconcile partial receipts without counting them twice. |
+| Cycle counts | Schedule a SKU/bin count, enter a blind count, review the difference, and confirm it. If the stock changed during counting, start a new review. |
+| Kits | Save a component recipe, consume components to assemble kits, or return the components by disassembling. |
+| Serial records | Record unique unit IDs and checkout, return, repair and retirement states. Serial records are an audit tool; they do not adjust SKU quantities. |
+| Usage suggestions | Estimate reorder units from recorded outbound usage and lead time. Treat suggestions as planning guidance, not an automatic purchase. |
+| Column mapping | Map CSV columns, review validation problems and existing SKUs, and add new items only after confirming. |
+
+No real orders are placed and no external inventory is connected. Test with fictional items. This remains a local pilot, not a hosted multi-user inventory service.
+
 ## Tests
 
 ```sh

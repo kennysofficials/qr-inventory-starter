@@ -3,6 +3,12 @@ import {initWorkflows} from './workflows.js';
 import {initInsights} from './insights.js';
 import {initLabels} from './labels.js';
 import {createDecoder} from './barcodes.js';
+import {initPicking} from './picking.js';
+import {initHandling} from './handling.js';
+import {initPurchasing} from './purchasing.js';
+import {initPlanning} from './planning.js';
+import {initSerials} from './serials.js';
+import {initImportMap} from './import-map.js';
 const el=id=>document.getElementById(id);
 const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count,bins:{UNASSIGNED:count},binVersions:{UNASSIGNED:0},minimum:0,aliases:[]}));
 let state={items:demo,ids:[],recent:[],undone:[]}, queue=[], syncing=false, paused=false, camera, cameraToken=0, awaitingAdjustment=false, lastCode, lastSeen=0;
@@ -12,6 +18,7 @@ const HOME='UNASSIGNED';
 const decode=createDecoder();
 const identifiers=new WeakMap();
 let refreshWorkflows,refreshInsights,historyRevision,historyRefresh;
+const operationViews=[], operationWrappers=new WeakMap();
 const note=t=>el('status').textContent=t;
 const disk=openQueue(state);
 const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('qr-inventory-starter-changes'):null;
@@ -80,7 +87,8 @@ function render(){
     const box=document.createElement('input');box.type='checkbox';box.className='label-select';box.checked=selected.has(item.sku);
     box.setAttribute('aria-label','Select QR label for '+item.sku);box.onchange=()=>box.checked?selected.add(item.sku):selected.delete(item.sku);
     const bins=Object.entries(item.bins||{}).filter(([b,n])=>n&&b!==HOME);
-    row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':'')+(bins.length?' · '+bins.map(([b,n])=>b+': '+n).join(', '):''),box);
+    const holds=(item.reserved||item.quarantined)?' · '+(item.available??item.count)+' available · '+(item.reserved||0)+' reserved'+(item.quarantined?' · '+item.quarantined+' quarantined':''):'';
+    row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':'')+(bins.length?' · '+bins.map(([b,n])=>b+': '+n).join(', '):'')+holds,box);
     for(const alias of item.aliases||[])row('alias-list',alias+' → '+item.sku+' · '+item.name);
   }
   el('pending').textContent='('+queue.length+')';
@@ -102,6 +110,7 @@ function render(){
     row('events',e.sku+' · '+(e.undoOf?'Undo ':'')+signed(e.delta)+(undone?' · Undone':'')+' · '+new Date(e.at).toLocaleString(),b);
   }
   adjustPreview();
+  for(const view of operationViews)view.refresh?.();
   const version=state.ids.length+state.items.length;
   if(refreshInsights&&historyRevision!==version){historyRevision=version;clearTimeout(historyRefresh);historyRefresh=setTimeout(()=>void refreshInsights().catch(()=>{historyRevision=undefined;}),80);}
   if(!state.recent.length) row('events','No synced adjustments yet.');
@@ -123,6 +132,12 @@ async function sendOperation(payload){
   await (await disk).accept(body);await reloadQueue(true);
   return body;
 }
+const send=(action,body)=>{
+  let payload=operationWrappers.get(body);
+  if(!payload){payload={kind:'operation',action,body};operationWrappers.set(body,payload);}
+  return sendOperation(payload);
+};
+const acceptImport=async remote=>{await (await disk).accept(remote);await reloadQueue(true);void sync();};
 async function sync(){
   if(syncing||paused)return;
   syncing=true;
@@ -160,6 +175,7 @@ el('hold').onclick=()=>{paused=!paused;el('hold').textContent=paused?'Resume syn
 window.addEventListener('online',()=>{historyRevision=undefined;void sync();});
 function stopCamera(){++cameraToken;camera?.getTracks().forEach(t=>t.stop());camera=undefined;awaitingAdjustment=false;lastCode=undefined;lastSeen=0;el('camera').srcObject=null;el('camera').hidden=true;el('scan').textContent='Scan QR';}
 function fillScan(value){
+  el('picking')?.dispatchEvent(new CustomEvent('picking:scan',{detail:String(value),bubbles:true}));
   const sku=skuFor(value);
   if(!state.items.some(i=>i.sku===sku)){note('That QR code does not match an inventory SKU.');return false;}
   el('sku').value=sku;adjustPreview();note('SKU scanned. Choose a quantity, then Add or Remove.');return true;
@@ -205,20 +221,6 @@ el('scan').onclick=async()=>{
     };sample();
   }catch{if(token===cameraToken){stopCamera();note('Camera unavailable. Try a photo or type the SKU.');}}
 };
-el('import-form').addEventListener('submit',async e=>{
-  e.preventDefault();const file=el('csv-file').files[0];
-  const report=t=>el('catalog-status').textContent=t;
-  if(!file)return;
-  if(file.size>110*1024){report('Choose a CSV under 110 KB.');return;}
-  const button=e.submitter; if(button)button.disabled=true;
-  try{
-    const [r,body]=await read('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csv:await file.text()})});
-    if(!r.ok){report(body.error||'Import failed.');return;}
-    report('Added '+body.added+' SKU'+(body.added===1?'':'s')+'.');el('csv-file').value='';
-    await (await disk).accept(body.state);await reloadQueue(true);void sync();
-  }catch{report('Import unavailable. CSV import requires the running server.');}
-  finally{if(button)button.disabled=false;}
-});
 let aliasDraft;
 el('alias-form').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -232,6 +234,11 @@ el('alias-form').addEventListener('submit',async e=>{
 refreshWorkflows=initWorkflows({getState:()=>state,send:sendOperation,getSKU:()=>skuFor(getSKU())||''}).refresh;
 refreshInsights=initInsights({read,getState:()=>state,configure:sendOperation});
 initLabels({selected,getItems:()=>state.items});
+const operationUI={getState:()=>state,send,read};
+for(const init of [initPicking,initHandling,initPurchasing,initPlanning,initSerials])operationViews.push(init(operationUI));
+const importView=initImportMap({getState:()=>state,read,onSuccess:acceptImport});
+el('open-import').onclick=()=>{el('import-map').closest('details').open=true;};
+if(importView)operationViews.push(importView);
 window.addEventListener('pagehide',stopCamera);
 navigator.serviceWorker?.register('/sw.js').catch(()=>{});
 render(); void reloadQueue().then(sync,()=>note('Browser storage is unavailable. Adjustments cannot be saved here.'));

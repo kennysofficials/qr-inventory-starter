@@ -1,5 +1,5 @@
-const CACHE='inventory-shell-v5';
-const shell=['/','/style.css','/app.js','/queue.js','/qr-decoder.js','/workflows.js','/insights.js','/insights.css','/labels.js','/labels.css','/barcodes.js'];
+const CACHE='inventory-shell-v6';
+const shell=['/','/style.css','/app.js','/queue.js','/qr-decoder.js','/workflows.js','/insights.js','/insights.css','/labels.js','/labels.css','/barcodes.js','/picking.js','/handling.js','/purchasing.js','/planning.js','/serials.js','/import-map.js','/operations.css'];
 self.addEventListener('install', e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())));
 self.addEventListener('activate', e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('inventory-shell-')&&k!==CACHE).map(k=>caches.delete(k))).then(()=>self.clients.claim()))));
 self.addEventListener('fetch', e=>{

@@ -23,6 +23,7 @@ const sortKey=(o)=>JSON.stringify(o,(_key,v)=>v&&typeof v==='object'&&!Array.isA
 export function materialize(seed,imported,journal){
   const items=new Map([...seed,...imported].map(i=>[i.sku,{...i,minimum:0,bins:{[HOME_BIN]:i.count},binVersions:{[HOME_BIN]:0},aliases:[]}]));
   const aliases=new Map();
+  const ops=Object.fromEntries(['reservations','kits','suppliers','supplierItems','purchaseOrders','cycleCounts','serials'].map(k=>[k,Object.create(null)]));
   function change(sku,bin,delta){
     const i=items.get(sku);
     i.bins[bin]=own(i.bins,bin)+delta;
@@ -30,6 +31,15 @@ export function materialize(seed,imported,journal){
     i.count+=delta;
   }
   for(const e of journal){
+    if(e.kind==='operation'){
+      for(const x of e.effects||[])if(x.delta)change(x.sku,x.bin,x.delta);
+      for(const w of e.writes||[]){
+        const collection=ops[w.collection];
+        if(!collection)continue;
+        if(w.value===null)delete collection[w.key];else collection[w.key]=w.value;
+      }
+      continue;
+    }
     if(e.kind==='minimum'){items.get(e.sku).minimum=e.minimum;continue;}
     if(e.kind==='alias'){
       if(e.remove)aliases.delete(e.barcode);else aliases.set(e.barcode,{sku:e.sku,barcode:e.display});
@@ -45,7 +55,7 @@ export function materialize(seed,imported,journal){
     if(typeof e.delta==='number'&&e.delta!==0)change(e.sku,e.bin||HOME_BIN,e.delta);
   }
   for(const {sku,barcode} of aliases.values())items.get(sku).aliases.push(barcode);
-  return {items:[...items.values()], aliases:Object.fromEntries([...aliases].map(([key,v])=>[key,v.sku]))};
+  return {items:[...items.values()],ops, aliases:Object.fromEntries([...aliases].map(([key,v])=>[key,v.sku]))};
 }
 
 export function checkInventoryEvent(input,{items,aliases},journal){
