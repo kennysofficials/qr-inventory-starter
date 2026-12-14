@@ -1,6 +1,7 @@
 import http from 'node:http';
 import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
+import { checkAdjustment } from './adjustment.mjs';
 import { parseInventory, writeInventory, skuPattern } from './csv.mjs';
 const require=createRequire(import.meta.url);
 const decoderPath=require.resolve('jsqr');
@@ -27,7 +28,7 @@ export async function makeServer(dataFile) {
     const items = Object.fromEntries(Object.entries(seed).map(([sku,[name,count]]) => [sku,{sku,name,count}]));
     for (const i of imported) items[i.sku]={...i};
     for (const e of journal) items[e.sku].count += e.delta;
-    return { items:Object.values(items), ids:[...records.keys()], recent:journal.slice(-15).reverse() };
+    return { items:Object.values(items), ids:[...records.keys()], undone:journal.filter(e=>e.undoOf).map(e=>e.undoOf), recent:journal.slice(-15).reverse() };
   }
   async function save(nextJournal,nextImported){
     await mkdir(dirname(dataFile),{recursive:true});
@@ -44,13 +45,10 @@ export async function makeServer(dataFile) {
     return [201,{added:rows.length,state:ledger()}];
   }
   async function add(e) {
-    if (!e || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(e.id ?? '') ||
-        !ledger().items.some(i=>i.sku===e.sku) || ![1,-1].includes(e.delta)) return [422,{error:'Use a demo SKU and a +1 or −1 adjustment.'}];
-    const existing=records.get(e.id);
-    if (existing) return existing.sku===e.sku && existing.delta===e.delta
-      ? [200,ledger()] : [409,{error:'This event ID belongs to another adjustment.'}];
-    if (ledger().items.find(i=>i.sku===e.sku).count + e.delta < 0) return [422,{error:'This adjustment would make stock negative.'}];
-    const saved={id:e.id,sku:e.sku,delta:e.delta,at:new Date().toISOString()};
+    const verdict=checkAdjustment(e,ledger().items,records,journal);
+    if(verdict.error)return [verdict.status,{error:verdict.error}];
+    if(!verdict.event)return [200,ledger()];
+    const saved={...verdict.event,at:new Date().toISOString()};
     const next=[...journal,saved];
     await save(next,imported);
     journal=next; records.set(saved.id,saved);
