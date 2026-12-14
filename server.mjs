@@ -1,6 +1,7 @@
 import http from 'node:http';
 import QRCode from 'qrcode';
 import { createRequire } from 'node:module';
+import { identifyAvailability, checkOperation, checkStockProjection } from './operations.mjs';
 import { materialize, checkInventoryEvent, normalizeBarcode } from './inventory.mjs';
 import { parseInventory, writeInventory, skuPattern } from './csv.mjs';
 const require=createRequire(import.meta.url);
@@ -11,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const seed = Object.freeze({ 'DEMO-101': ['Packing labels', 24], 'DEMO-202': ['Small cartons', 16], 'DEMO-303': ['Paper tape', 8] });
 const seedItems=Object.entries(seed).map(([sku,[name,count]])=>({sku,name,count}));
-const modules=['workflows.js','insights.js','labels.js','barcodes.js'];
-const sheets=['insights.css','labels.css'];
+const modules=['workflows.js','insights.js','labels.js','barcodes.js','picking.js','handling.js','purchasing.js','planning.js','serials.js','import-map.js'];
+const sheets=['insights.css','labels.css','operations.css'];
 const assets = new Map([
   ...modules.map(name=>['/'+name,[name,'text/javascript']]),
   ...sheets.map(name=>['/'+name,[name,'text/css']]),
@@ -20,6 +21,8 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript']], ['/queue.js', ['queue.js', 'text/javascript']], ['/sw.js', ['sw.js', 'text/javascript']], ['/example.csv', ['example.csv', 'text/csv']]
 ]);
 
+const canonical = value => JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
 export async function makeServer(dataFile) {
   let journal = [], imported=[];
   try {
@@ -28,7 +31,7 @@ export async function makeServer(dataFile) {
     imported=Array.isArray(data)?[]:data.imported;
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
   let tail = Promise.resolve();
-  function model(){return materialize(seedItems,imported,journal);}
+  function model(){return identifyAvailability(materialize(seedItems,imported,journal));}
   function ledger() {
     const m=model();
     const history=journal.filter(e=>typeof e.delta==='number'&&!['transfer','minimum','alias'].includes(e.kind));
@@ -50,10 +53,23 @@ export async function makeServer(dataFile) {
     const next=[...imported,...rows];await save(journal,next);imported=next;
     return [201,{added:rows.length,state:ledger()}];
   }
+  function operation(e,current){
+    if(typeof e.id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(e.id))return {status:422,error:'Invalid operation ID.'};
+    if(!e.body||typeof e.body!=='object'||Array.isArray(e.body))return {status:422,error:'Operation details are required.'};
+    const request={action:e.action,body:e.body};
+    const before=journal.find(x=>x.id===e.id);
+    if(before)return before.kind==='operation'&&canonical(before.request)===canonical(request)?{status:200}:{status:409,error:'This event ID belongs to another operation.'};
+    const result=checkOperation(e.action,e.body&&{...e.body,id:e.id},current,journal);
+    if(result.error)return result;
+    return {status:201,event:{...result.op,id:e.id,kind:'operation',action:e.action,request}};
+  }
   async function add(e) {
-    const verdict=checkInventoryEvent(e,model(),journal);
+    const current=model();
+    const verdict=e?.kind==='operation'?operation(e,current):checkInventoryEvent(e,current,journal);
     if(verdict.error)return [verdict.status,{error:verdict.error}];
     if(!verdict.event)return [200,ledger()];
+    const conflict=checkStockProjection(verdict.event,current);
+    if(conflict)return [409,{error:conflict}];
     const saved={...verdict.event,at:new Date().toISOString()};
     const next=[...journal,saved];
     await save(next,imported);
@@ -69,7 +85,7 @@ export async function makeServer(dataFile) {
     try {
       if (req.url==='/api/state' && req.method==='GET') return send(200,ledger());
       if(req.method==='GET' && req.url==='/api/history'){
-        const entries=journal.slice().reverse().map(({request,...event})=>event);
+        const entries=journal.slice().reverse().map(({request,writes,...event})=>event);
         return send(200,{entries});
       }
       if(req.method==='GET' && req.url==='/qr-decoder.js') return send(200,await readFile(decoderPath),'text/javascript');
@@ -87,7 +103,7 @@ export async function makeServer(dataFile) {
         let body='';
         for await (const chunk of req) {
           body+=chunk;
-          if (Buffer.byteLength(body)>(req.url==='/api/import'?128*1024:32*1024)) return send(413,{error:'Request too large.'});
+          if (Buffer.byteLength(body)>(req.url==='/api/import'?128*1024:64*1024)) return send(413,{error:'Request too large.'});
         }
         let event;
         try {event=JSON.parse(body);} catch {return send(400,{error:'Invalid JSON.'});}

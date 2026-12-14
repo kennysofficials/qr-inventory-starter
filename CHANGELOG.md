@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Add reservations and scan-verified pick lists with actual departures and shortage handling.
+- Add returns, quarantine/restock, damage and write-offs, plus kit assembly/disassembly.
+- Add pack conversions, supplier mappings, and partial purchase-order reconciliation.
+- Add scheduled blind cycle counts, usage-based reorder suggestions, and unit serial records.
+- Add spreadsheet column mapping and add-only import review.
+
 ## 0.4.0
 
 - Add conflict-checked stocktakes, per-bin transfers, and atomic receiving review.
