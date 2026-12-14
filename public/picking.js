@@ -62,7 +62,7 @@ export function initPicking({getState,send}){
   });
   draft.append(el('h3',{textContent:'New reservation'}),field('Order or pick-list reference',reference),rows,button('Add reservation line',addRow,true),reserve);
   function open(r){
-    const block=el('article');
+    const block=el('article');block.dataset.dashKey=r.id;
     block.append(el('h3',{textContent:r.reference||'Reservation'}));
     block.append(el('p',{className:'hint',textContent:(r.status==='active'?'Active • quantities are reserved until fulfilled or released.':r.status==='fulfilled'?'Fulfilled • unshipped remainder returned to available stock.':'Released • no stock departed.')}));
     if(r.status!=='active'){

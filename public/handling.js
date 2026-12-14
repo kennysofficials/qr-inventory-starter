@@ -102,9 +102,10 @@ export function initHandling({getState,send}){
   }
   makePanel('Returns and damaged stock',parent=>{
     const action=makeField(parent,'Operation',el('select',{style:'display:block;min-height:44px;margin:6px 0 12px;width:100%;font:inherit'},...Object.entries(stockActions).map(([v,l])=>option(v,l))));
+    action.dataset.dashTarget='quarantine-op';
     const help=el('p',{class:'hint'});
     parent.append(help);
-    const sku=skuField(parent);
+    const sku=skuField(parent);sku.dataset.dashTarget='quarantine-sku';
     const disposition=makeField(parent,'Returned stock',el('select',{style:'display:block;min-height:44px;margin:6px 0 12px;width:100%;font:inherit'},option('inspect','Inspect first (quarantine)'),option('sellable','Sellable now')));
     const bin=binField(parent);
     const quantity=numberField(parent,'Quantity');

@@ -171,7 +171,7 @@ export function initPurchasing({getState,send}) {
   function renderOrders(orders) {
     if(!orders.length){orderList.replaceChildren(e('p','No purchase orders yet.',{class:'hint'}));return;}
     orderList.replaceChildren(...orders.map(order=>{
-      const card=e('article');
+      const card=e('article');card.dataset.dashKey=order.orderId;
       const statusText=order.status==='received'?'Fully received':order.status==='open'?(order.lines.some(l=>l.received>0)?'Partly received':'Open'):'Draft';
       card.append(e('h4',order.orderId+' · '+order.supplierName+' · '+statusText),
         e('p','Estimated total: '+money(order.lines.reduce((a,l)=>a+BigInt(l.estimatedCents),0n)),{class:'hint'}));

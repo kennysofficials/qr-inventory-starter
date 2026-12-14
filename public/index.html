@@ -1,8 +1,20 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QR Inventory Starter</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/insights.css"><link rel="stylesheet" href="/operations.css"><link id="label-styles" rel="stylesheet" href="/labels.css"><script defer src="/qr-decoder.js"></script><script type="module" src="/app.js"></script></head>
+<title>QR Inventory Starter</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/insights.css"><link rel="stylesheet" href="/operations.css"><link rel="stylesheet" href="/dashboard.css"><link id="label-styles" rel="stylesheet" href="/labels.css"><script defer src="/qr-decoder.js"></script><script type="module" src="/app.js"></script></head>
 <body><main>
 <header><p class="eyebrow">LOCAL DEMO / SYNTHETIC DATA</p><h1>QR Inventory Starter</h1><p>Scan a shelf label, adjust stock, and sync when you’re back online.</p></header>
+<section id="dashboard" aria-labelledby="dash-heading">
+<div class="dash-title"><h2 id="dash-heading">Dashboard</h2><a href="#pending-heading" class="dash-sync" id="dash-sync" aria-live="polite">Checking stock…</a></div>
+<nav id="dash-actions" aria-label="Inventory shortcuts"><button type="button" id="dash-scan">Scan</button><button type="button" class="secondary" id="dash-receive">Receive</button><button type="button" class="secondary" id="dash-pick">Pick</button></nav>
+<h3 class="dash-subhead">Needs attention</h3><div id="dash-alerts"></div>
+<h3 class="dash-subhead">Stock at a glance</h3>
+<dl id="dash-metrics"><div><dt>On hand</dt><dd>—</dd></div><div><dt>Available</dt><dd>—</dd></div><div><dt>Reserved</dt><dd>—</dd></div><div><dt>Quarantined</dt><dd>—</dd></div></dl>
+<p class="hint">Synced units only. Queued adjustments aren't included. <a href="#stock-heading">View stock and bins</a></p>
+<h3 class="dash-subhead">Receipts and departures</h3>
+<div id="dash-period" class="actions" role="group" aria-label="Movement period"><button type="button" class="secondary" value="7" aria-pressed="true">7 days</button><button type="button" class="secondary" value="30" aria-pressed="false">30 days</button></div>
+<div id="dash-chart"></div><p class="hint">Green: delivery and supplier receipts. Blue: confirmed pick departures. Transfers and adjustments are excluded.</p>
+<h3 class="dash-subhead">Latest recorded activity</h3><ul id="dash-recent"></ul>
+</section>
 <section aria-labelledby="receive"><h2 id="receive">Stock adjustment</h2>
 <form id="adjust"><label for="sku">Demo SKU</label><input id="sku" list="catalog" required autocomplete="off" placeholder="DEMO-101" maxlength="24">
 <datalist id="catalog"><option value="DEMO-101"><option value="DEMO-202"><option value="DEMO-303"></datalist>

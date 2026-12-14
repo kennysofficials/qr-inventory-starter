@@ -102,7 +102,7 @@ export function initPlanning({getState,send,read}){
     makeSchedule.disabled=pending.has('new');
     const today=new Date().toISOString().slice(0,10);
     cycles.replaceChildren(...schedules.sort((a,b)=>text(a.due || '9999').localeCompare(text(b.due || '9999'))).map(c=>{
-      const li=el('li'), card=el('div');li.append(card);
+      const li=el('li'), card=el('div');card.dataset.dashKey=c.id;li.append(card);
       const headline=el('div');headline.append(el('strong',c.sku+' · '+c.bin));
       const info=[c.due?(c.due<=today?'Due ':'Scheduled for ')+c.due:'Completed',
         c.cadence?'every '+c.cadence+' days':'one-time'];
