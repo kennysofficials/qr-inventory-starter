@@ -1,0 +1,156 @@
+const el=id=>document.getElementById(id);
+const key='inventory-starter-v1';
+const demo=[['DEMO-101','Packing labels',24],['DEMO-202','Small cartons',16],['DEMO-303','Paper tape',8]].map(([sku,name,count])=>({sku,name,count}));
+function restore(){
+  try {return JSON.parse(localStorage.getItem(key)) || {state:{items:demo,ids:[],recent:[]}, queue:[]};}
+  catch {return {state:{items:demo,ids:[],recent:[]},queue:[]};}
+}
+let {state,queue}=restore();
+let syncing=false, paused=false, camera, cameraToken=0;
+const selected=new Set();
+const note=t=>el('status').textContent=t;
+function commit(nextState,nextQueue){
+  localStorage.setItem(key,JSON.stringify({state:nextState,queue:nextQueue}));
+  state=nextState; queue=nextQueue;
+}
+function row(parent,label,control){
+  const li=document.createElement('li'), span=document.createElement('span');
+  span.textContent=label; li.append(span);
+  if(control) li.append(control);
+  el(parent).append(li);
+}
+function removeRejected(id){
+  try{commit(state,queue.filter(e=>e.id!==id)); render(); void sync();}
+  catch{note('Storage is unavailable. The adjustment was not cleared.');}
+}
+function render(){
+  for(const id of ['stock','queue','events']) el(id).replaceChildren();
+  el('catalog').replaceChildren();
+  for(const item of state.items){
+    const option=document.createElement('option');option.value=item.sku;option.label=item.name;el('catalog').append(option);
+    const queued=queue.filter(e=>e.sku===item.sku&&!e.error&&!state.ids.includes(e.id)).reduce((s,e)=>s+e.delta,0);
+    const box=document.createElement('input');box.type='checkbox';box.className='label-select';box.checked=selected.has(item.sku);
+    box.setAttribute('aria-label','Select QR label for '+item.sku);box.onchange=()=>box.checked?selected.add(item.sku):selected.delete(item.sku);
+    row('stock',item.name+' · '+item.sku+' · '+(item.count+queued)+(queued?' (pending)':''),box);
+  }
+  el('pending').textContent='('+queue.length+')';
+  for(const e of queue){
+    let b;
+    if(e.error){b=document.createElement('button');b.textContent='Dismiss';b.className='secondary';b.onclick=()=>removeRejected(e.id);}
+    row('queue',e.sku+' · '+(e.delta===1?'+1':'−1')+(e.error?' · '+e.error:' · waiting'),b);
+  }
+  if(!queue.length) row('queue','No pending adjustments.');
+  for(const e of state.recent) row('events',e.sku+' · '+(e.delta===1?'+1':'−1')+' · '+new Date(e.at).toLocaleString());
+  if(!state.recent.length) row('events','No synced adjustments yet.');
+}
+const read=async(url,options)=>{
+  const r=await fetch(url,{signal:AbortSignal.timeout(6000),...options});
+  return [r,await r.json()];
+};
+async function sync(){
+  if(syncing||paused) return; syncing=true;
+  try {
+    const [r,remote]=await read('/api/state');
+    if(!r.ok) throw Error();
+    commit(remote,queue.filter(e=>!remote.ids.includes(e.id)));
+    while(!paused){
+      const e=queue.find(e=>!e.error);
+      if(!e) break;
+      const [reply,body]=await read('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});
+      if(reply.ok) commit(body,queue.filter(x=>x.id!==e.id));
+      else if([409,422].includes(reply.status)) commit(state,queue.map(x=>x.id===e.id?{...x,error:body.error}:x));
+      else throw Error();
+    }
+    note(paused?'Sync paused.':queue.some(e=>e.error)?'Review the rejected adjustments below.':'Up to date.');
+  } catch {note('Sync unavailable. Pending adjustments stay in this browser.');}
+  finally {syncing=false;render();}
+}
+el('adjust').addEventListener('submit',event=>{
+  event.preventDefault();
+  const sku=el('sku').value.trim().toUpperCase(),delta=Number(event.submitter?.value||1);
+  if(!state.items.some(i=>i.sku===sku)){note('Choose a SKU in the inventory.');return;}
+  try{commit(state,[...queue,{id:crypto.randomUUID(),sku,delta}]); render(); note('Adjustment saved to the local queue.');void sync();}
+  catch{note('Could not save this adjustment in the browser.');}
+});
+el('sync').onclick=()=>{if(paused) note('Resume sync first.'); else void sync();};
+el('hold').onclick=()=>{paused=!paused;el('hold').textContent=paused?'Resume sync':'Pause sync';el('hold').setAttribute('aria-pressed',String(paused));if(paused)note('Sync paused.');else void sync();};
+window.addEventListener('online',sync);
+function stopCamera(){++cameraToken;camera?.getTracks().forEach(t=>t.stop());camera=undefined;el('camera').srcObject=null;el('camera').hidden=true;el('scan').textContent='Scan QR';}
+function decode(image,w,h,limit){
+  if(typeof window.jsQR!=='function') throw Error('Decoder not loaded.');
+  const scale=Math.min(1,limit/Math.max(w,h)), c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(w*scale)); c.height=Math.max(1,Math.round(h*scale));
+  const ctx=c.getContext('2d',{willReadFrequently:true}); ctx.drawImage(image,0,0,c.width,c.height);
+  return window.jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height)?.data;
+}
+function fillScan(value){
+  const sku=value.trim().toUpperCase();
+  if(!state.items.some(i=>i.sku===sku)){note('That QR code does not match an inventory SKU.');return;}
+  el('sku').value=sku;note('SKU scanned. Choose Add 1 or Remove 1.');
+}
+el('scan-photo').onchange=async()=>{
+  const file=el('scan-photo').files[0]; if(!file)return;
+  if(file.size>15*1024*1024){note('Use a photo under 15 MB.');el('scan-photo').value='';return;}
+  stopCamera();
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url;});
+    const result=decode(img,img.naturalWidth,img.naturalHeight,1400);
+    if(result)fillScan(result);else note('No QR code found. Try a closer photo or enter the SKU.');
+  }catch{note('Could not read that photo. Try a JPEG or PNG.');}
+  finally{URL.revokeObjectURL(url);el('scan-photo').value='';}
+};
+el('scan').onclick=async()=>{
+  if(camera){stopCamera();return;}
+  if(typeof window.jsQR!=='function'||!navigator.mediaDevices?.getUserMedia){note('Live scanning needs HTTPS or localhost and camera access. Try a photo or type the SKU.');return;}
+  const token=++cameraToken;
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    if(token!==cameraToken){stream.getTracks().forEach(t=>t.stop());return;}
+    camera=stream;
+    const video=el('camera');video.srcObject=camera;video.hidden=false;el('scan').textContent='Stop camera';await video.play();
+    const sample=()=>{
+      if(token!==cameraToken)return;
+      try{
+        const code=video.videoWidth&&video.readyState>=2&&decode(video,video.videoWidth,video.videoHeight,720);
+        if(code){stopCamera();fillScan(code);return;}
+        setTimeout(sample,210);
+      }catch{if(token===cameraToken){stopCamera();note('Unable to decode QR here. Try a photo or type the SKU.');}}
+    };sample();
+  }catch{if(token===cameraToken){stopCamera();note('Camera unavailable. Try a photo or type the SKU.');}}
+};
+el('import-form').addEventListener('submit',async e=>{
+  e.preventDefault();const file=el('csv-file').files[0];
+  const report=t=>el('catalog-status').textContent=t;
+  if(!file)return;
+  if(file.size>110*1024){report('Choose a CSV under 110 KB.');return;}
+  const button=e.submitter; if(button)button.disabled=true;
+  try{
+    const [r,body]=await read('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csv:await file.text()})});
+    if(!r.ok){report(body.error||'Import failed.');return;}
+    report('Added '+body.added+' SKU'+(body.added===1?'':'s')+'.');el('csv-file').value='';
+    // Apply just the new catalog rows. Never replace a newer snapshot from an overlapping sync.
+    const have=new Set(state.items.map(i=>i.sku));
+    commit({...state,items:[...state.items,...body.state.items.filter(i=>!have.has(i.sku))]},queue);render();void sync();
+  }catch{report('Import unavailable. CSV import requires the running server.');}
+  finally{if(button)button.disabled=false;}
+});
+el('print').onclick=async()=>{
+  const report=t=>el('print-status').textContent=t;
+  const items=state.items.filter(i=>selected.has(i.sku));
+  if(!items.length||items.length>60){report('Select 1–60 SKUs first.');return;}
+  const sheet=el('print-sheet');sheet.replaceChildren();
+  try{
+    await Promise.all(items.map(i=>{
+      const figure=document.createElement('figure'), image=document.createElement('img'), label=document.createElement('figcaption');
+      image.alt='QR code for '+i.sku;label.textContent=i.sku+' · '+i.name;
+      figure.append(image,label);sheet.append(figure);
+      return new Promise((ok,fail)=>{image.onload=ok;image.onerror=fail;image.src='/label/'+encodeURIComponent(i.sku);});
+    }));
+    report('Opening your print dialog.');window.print();
+  }catch{report('Could not load labels. Check that the local server is running.');}
+};
+window.addEventListener('pagehide',stopCamera);
+navigator.serviceWorker?.register('/sw.js').catch(()=>{});
+render(); void sync();
